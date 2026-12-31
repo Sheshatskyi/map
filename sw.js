@@ -1,5 +1,5 @@
 /* Карта жизни — офлайн-кэш. Новая версия ждёт, пока пользователь нажмёт «Обновить». */
-const VERSION='karta-v2.2.0';
+const VERSION='karta-v2.2.2';
 const FILES=['./','index.html','app.css','core.js','views.js','views2.js','voice.js','boot.js','manifest.webmanifest','icon-192.png','icon-512.png','icon-maskable-512.png'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(VERSION).then(c=>c.addAll(FILES)))});
 self.addEventListener('message',e=>{if(e.data==='skip')self.skipWaiting()});

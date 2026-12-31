@@ -423,3 +423,6 @@ input[type=date].inp,input[type=time].inp{color-scheme:dark}
 .subi.dn .sck{background:var(--grn);border-color:var(--grn)}
 .subi.dn span:last-child{color:var(--mut);text-decoration:line-through}
 .subrow{display:flex;align-items:center;gap:6px}.subrow .subi{flex:1}
+.wd .m.neg,.dc .m.neg{color:var(--red)}
+.wd .m.me,.dc .m.me{color:var(--pink)}
+.wd.sel .m.me{color:#9D174D}

@@ -1,7 +1,7 @@
 /* Карта жизни v2 — ядро: данные, проверка, отмена. Данные хранятся в этом устройстве.
    Каждая запись готова к облаку: постоянный id, t (тип), upd (время изменения), del (удалена). */
 'use strict';
-const VERSION='2.2.0';
+const VERSION='2.2.2';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num=v=>{const n=parseFloat(String(v??'').replace(',','.').replace(/[^0-9.\-]/g,''));return isFinite(n)?n:0};
