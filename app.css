@@ -405,3 +405,21 @@ input[type=date].inp,input[type=time].inp{color-scheme:dark}
 .diary{display:block;width:100%;text-align:left;padding:10px 2px;border-bottom:1px solid var(--line)}
 .diary small{display:block;font-size:12px;color:var(--mut);margin-bottom:3px}
 .diary span{display:block;font-size:14.5px;white-space:pre-wrap;word-break:break-word}
+
+.tnote.long{display:none;-webkit-line-clamp:6;-webkit-box-orient:vertical;overflow:hidden}
+.it.open .tnote.long{display:-webkit-box}
+.tmore{display:none;position:relative;z-index:1;margin:6px 2px 0;color:var(--blu);font-weight:700;font-size:13.5px}
+.it.open .tmore{display:block}
+.tcard .tt{font-size:20px;font-weight:800;line-height:1.3;word-break:break-word}
+.tcard .tm2{margin-top:6px;font-size:13.5px;color:var(--mut);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.tcard .tm2 b{color:var(--ink)}
+.tdesc{margin-top:12px;padding:12px 14px;border-radius:14px;background:rgba(255,255,255,.04);font-size:15px;line-height:1.5;white-space:pre-wrap;word-break:break-word}
+
+/* подзадачи */
+.subs{position:relative;z-index:1;display:none;margin:6px 2px 0}
+.it.open .subs{display:block}
+.subi{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:8px 6px;border-radius:10px;font-size:14.5px}
+.subi .sck{width:22px;height:22px;border-radius:7px;border:2px solid #3A3A4E;flex:none;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:900;color:#04130D}
+.subi.dn .sck{background:var(--grn);border-color:var(--grn)}
+.subi.dn span:last-child{color:var(--mut);text-decoration:line-through}
+.subrow{display:flex;align-items:center;gap:6px}.subrow .subi{flex:1}

@@ -1,7 +1,7 @@
 /* Карта жизни v2 — ядро: данные, проверка, отмена. Данные хранятся в этом устройстве.
    Каждая запись готова к облаку: постоянный id, t (тип), upd (время изменения), del (удалена). */
 'use strict';
-const VERSION='2.1.0';
+const VERSION='2.2.0';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num=v=>{const n=parseFloat(String(v??'').replace(',','.').replace(/[^0-9.\-]/g,''));return isFinite(n)?n:0};
@@ -48,11 +48,11 @@ const V={
 };
 const sph=V.e(ORDER);
 const SCHEMA={
-  task:{title:V.s(200),sph,date:V.d,time:V.tm,goal:V.ref,done:V.b,res:V.e(['ok','no']),why:V.s(100),doneAt:V.iso,note:V.s(1000),rep:V.ref,odate:V.d,moved:V.int(0,999)},
-  rtask:{title:V.s(200),sph,time:V.tm,goal:V.ref,f:V.e(['day','week','month']),wd:V.wd,md:V.int(1,31),from:V.d,until:V.d},
+  task:{title:V.s(200),sph,date:V.d,time:V.tm,goal:V.ref,done:V.b,res:V.e(['ok','no']),why:V.s(100),doneAt:V.iso,note:V.s(4000),rep:V.ref,odate:V.d,moved:V.int(0,999),debt:V.ref,amt:V.n(0,1e8),parent:V.ref,ord:V.int(0,1e6)},
+  rtask:{title:V.s(200),sph,time:V.tm,goal:V.ref,f:V.e(['day','week','month']),wd:V.wd,md:V.int(1,31),from:V.d,until:V.d,debt:V.ref,amt:V.n(0,1e8)},
   client:{name:V.s(80),job:V.s(160),amount:V.n(0,1e7),date:V.d,time:V.tm,phone:V.s(30),addr:V.s(200),note:V.s(1000),src:V.s(40),done:V.b,doneAt:V.iso},
   money:{k:V.e(['rev','bc','pi','pe']),c:V.s(40),v:V.n(0,1e8),date:V.d,note:V.s(200),ref:V.ref,debt:V.ref},
-  habit:{title:V.s(80),sph,kind:V.e(['check','count']),target:V.n(0,1e6),unit:V.s(16),freq:V.e(['day','week']),n:V.int(1,7),goal:V.ref,time:V.tm,from:V.d,arch:V.b},
+  habit:{title:V.s(80),sph,kind:V.e(['check','count']),target:V.n(0,1e6),unit:V.s(16),freq:V.e(['day','week']),n:V.int(1,7),goal:V.ref,time:V.tm,from:V.d,arch:V.b,auto:V.b},
   hl:{h:V.ref,date:V.d,v:V.n(0,1e7)},
   goal:{title:V.s(120),sph,type:V.e(['sum','num','once']),src:V.e(['debts','revenue','manual']),target:V.n(0,1e9),unit:V.s(16),start:V.d,end:V.d,hor:V.e(['m','q','y']),arch:V.b,why:V.s(1000)},
   glog:{goal:V.ref,date:V.d,v:V.n(-1e9,1e9)},
@@ -91,8 +91,8 @@ function saveLS(p){Object.assign(LS,p);if(storeOK)try{localStorage.setItem(LOCAL
 window.addEventListener('pagehide',flush);document.addEventListener('visibilitychange',()=>{if(document.hidden)flush()});
 
 /* ---------- запись с поддержкой «Отменить» ---------- */
-let txLog=null;
-function put(rec){const c=cleanRec({...rec,upd:now()});if(!c)return null;
+let txLog=null,dbVer=0;
+function put(rec){const c=cleanRec({...rec,upd:now()});if(!c)return null;dbVer++;
   if(txLog&&!txLog.has(c.id))txLog.set(c.id,DB.recs[c.id]?{...DB.recs[c.id]}:null);DB.recs[c.id]=c;save();return c}
 function add(t,o){return put({...o,t,id:o.id||uid()})}
 function patch(id,p){const r=DB.recs[id];if(!r)return null;return put({...r,...p})}
@@ -103,7 +103,9 @@ function tx(label,fn,opt){opt=opt||{};txLog=new Map();let res;try{res=fn()}final
 function undoLog(log){for(const [id,old] of log){if(old)put(old);else{const r=DB.recs[id];if(r)put({...r,del:true})}}}
 
 /* ---------- производные данные ---------- */
-const tasks=()=>all('task');
+const tasks=()=>all('task').filter(t=>!t.parent);
+const subtasks=id=>all('task').filter(t=>t.parent===id).sort((a,b)=>(a.ord||0)-(b.ord||0));
+function addSub(pid,title){const p=get(pid);if(!p)return null;const o=subtasks(pid).reduce((m,x)=>Math.max(m,x.ord||0),0)+1;return add('task',{title:String(title).trim().slice(0,200),sph:p.sph,parent:pid,ord:o,done:false})}
 const clients=()=>all('client');
 const habits=()=>all('habit').filter(h=>!h.arch);
 const goals=()=>all('goal').filter(g=>!g.arch);
@@ -116,7 +118,15 @@ function debtOrder(){return debts().map(d=>({...d,bal:debtBal(d)})).sort((a,b)=>
 /* привычки */
 const hlId=(h,k)=>h.id+'_'+ymd(k);
 const hval=(h,k)=>{const r=get(hlId(h,k));return r?r.v:0};
-const hDone=(h,k)=>h.kind==='count'?hval(h,k)>=(h.target||1):hval(h,k)>0;
+let memoV=-1,memo=new Map();
+function memoGet(key,fn){if(memoV!==dbVer){memo=new Map();memoV=dbVer}if(memo.has(key))return memo.get(key);const v=fn();memo.set(key,v);return v}
+function numProg(g,before){/* количество: записи в цель + отметки привязанных привычек-количеств */return memoGet('np'+g.id+'|'+(before||''),()=>{let c=0;const a=g.start||'0000-01-01',b=g.end||'9999-12-31';
+  for(const r of Object.values(DB.recs)){if(r.del)continue;if(r.t==='glog'&&r.goal===g.id&&(!before||r.date<before))c+=r.v;
+    else if(r.t==='hl'&&r.date>=a&&r.date<=b&&(!before||r.date<before)){const h=DB.recs[r.h];if(h&&!h.del&&h.goal===g.id&&h.kind==='count')c+=r.v}}return c})}
+function hTarget(h,k){if(h.kind!=='count')return 1;const g=h.auto&&h.goal&&DB.recs[h.goal];
+  if(g&&!g.del&&g.type==='num'&&g.end&&g.target&&k<=g.end&&(!g.start||k>=g.start)){const left=g.target-numProg(g,k),days=dBetween(k,g.end)+1;if(left<=0)return h.target||1;return Math.max(1,Math.ceil(left/days))}
+  return h.target||1}
+const hDone=(h,k)=>h.kind==='count'?hval(h,k)>=hTarget(h,k):hval(h,k)>0;
 function setH(h,k,v){const id=hlId(h,k);if(v>0)put({id,t:'hl',h:h.id,date:k,v});else remove(id)}
 function weekCount(h,k){const m=monday(k);let n=0;for(let i=0;i<7;i++)if(hDone(h,addDays(m,i)))n++;return n}
 function hDue(h,k){if(h.from&&k<h.from)return false;if(h.freq==='week')return hDone(h,k)||weekCount(h,k)<(h.n||3);return true}
@@ -126,7 +136,7 @@ function hStreak(h){if(h.freq==='week'){let w=0,m=monday(TODAY),first=true;for(l
 function rMatch(r,k){if(k<r.from||(r.until&&k>r.until))return false;if(r.f==='day')return true;if(r.f==='week')return(r.wd||[]).includes(wdOf(k));
   if(r.f==='month'){const d=parse(k),last=new Date(d.getFullYear(),d.getMonth()+1,0).getDate();return d.getDate()===Math.min(r.md||1,last)}return false}
 const occId=(r,k)=>r.id+'_'+ymd(k);
-function occurrences(k){const o=[];for(const r of all('rtask'))if(rMatch(r,k)&&!DB.recs[occId(r,k)])o.push({id:occId(r,k),t:'task',virtual:true,rep:r.id,odate:k,title:r.title,sph:r.sph,date:k,time:r.time||null,goal:r.goal||null,done:false});return o}
+function occurrences(k){const o=[];for(const r of all('rtask'))if(rMatch(r,k)&&!DB.recs[occId(r,k)])o.push({id:occId(r,k),t:'task',virtual:true,rep:r.id,odate:k,title:r.title,sph:r.sph,date:k,time:r.time||null,goal:r.goal||null,debt:r.debt||null,amt:r.amt||null,done:false});return o}
 function realize(o){if(!o||!o.virtual)return o;const{virtual,...rec}=o;return put(rec)}
 function getTask(id){const r=get(id);if(r)return r;const m=/^(.+)_(\d{8})$/.exec(id);if(!m)return null;const rt=get(m[1]);if(!rt||rt.t!=='rtask')return null;const k=m[2].slice(0,4)+'-'+m[2].slice(4,6)+'-'+m[2].slice(6);if(DB.recs[id])return null;return rMatch(rt,k)?occurrences(k).find(x=>x.id===id)||null:null}
 function repText(r){if(r.f==='day')return'каждый день';if(r.f==='month')return'каждый месяц, '+(r.md||1)+'-го';const W=['пн','вт','ср','чт','пт','сб','вс'];const wd=r.wd||[];return wd.length===7?'каждый день':wd.length===5&&!wd.includes(5)&&!wd.includes(6)?'по будням':'по '+wd.map(i=>W[i]).join(', ')}
@@ -137,7 +147,7 @@ function overdue(){const o=tasks().filter(t=>!t.done&&t.date&&t.date<TODAY);for(
 function gProg(g){
   if(g.type==='sum'&&g.src==='debts'){const ds=debts(),t=ds.reduce((s,d)=>s+d.start,0),p=ds.reduce((s,d)=>s+Math.min(d.start,debtPaid(d.id)),0);return{cur:p,tgt:t,label:money(p),of:'погашено из '+money(t),left:'осталось '+money(t-p),money:true}}
   if(g.type==='sum'&&g.src==='revenue'){const s=moneyIn(g.start||'0000-01-01',g.end||'9999-12-31');return{cur:s.rev,tgt:g.target||0,label:money(s.rev),of:'из '+money(g.target||0),left:'осталось '+money(Math.max(0,(g.target||0)-s.rev)),money:true}}
-  if(g.type==='sum'||g.type==='num'){const c=all('glog').filter(l=>l.goal===g.id).reduce((s,l)=>s+l.v,0),isM=g.type==='sum';return{cur:c,tgt:g.target||0,label:isM?money(c):String(Math.round(c)),of:'из '+(isM?money(g.target||0):(g.target||0)+' '+(g.unit||'')),left:'осталось '+(isM?money(Math.max(0,(g.target||0)-c)):Math.max(0,(g.target||0)-c)),money:isM}}
+  if(g.type==='sum'||g.type==='num'){const c=g.type==='num'?numProg(g):all('glog').filter(l=>l.goal===g.id).reduce((s,l)=>s+l.v,0),isM=g.type==='sum';return{cur:c,tgt:g.target||0,label:isM?money(c):String(Math.round(c)),of:'из '+(isM?money(g.target||0):(g.target||0)+' '+(g.unit||'')),left:'осталось '+(isM?money(Math.max(0,(g.target||0)-c)):Math.max(0,(g.target||0)-c)),money:isM}}
   const st=tasks().filter(t=>t.goal===g.id),d=st.filter(t=>t.done&&t.res!=='no').length;return{cur:d,tgt:st.length,label:d+' '+plural(d,'шаг','шага','шагов'),of:'из '+st.length,left:''}}
 function gPace(g,p){if(!g.end||!g.start||!p.tgt)return null;const tot=Math.max(1,dBetween(g.start,g.end)),gone=Math.min(tot,Math.max(0,dBetween(g.start,TODAY))),left=Math.max(1,tot-gone),exp=p.tgt*gone/tot,need=(p.tgt-p.cur)/left;
   if(p.cur>=p.tgt)return{cls:'ok',t:'Цель достигнута 🎉',m:gone/tot};
