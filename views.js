@@ -1,0 +1,194 @@
+/* Карта жизни v2 — экраны */
+'use strict';
+let tab='today',openKey=null,collapsed={},showDone={},showLeft=false;
+const X='<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+const GEAR='<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>';
+
+/* ---------- общие элементы ---------- */
+let tt;function toast(t){const e=$('toast');e.textContent=t;e.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>e.classList.remove('on'),2200)}
+let ut,undoCur=null;
+function showUndo(label,log){undoCur=log;$('undoT').textContent=label||'Готово';$('undo').hidden=false;clearTimeout(ut);ut=setTimeout(()=>{$('undo').hidden=true;undoCur=null},5000)}
+$('undoB').onclick=()=>{if(!undoCur)return;const l=undoCur;undoCur=null;$('undo').hidden=true;txLog=null;undoLog(l);toast('Отменено');render()};
+function buzz(el){try{navigator.vibrate&&navigator.vibrate(12)}catch(e){}if(el){el.classList.remove('flash');void el.offsetWidth;el.classList.add('flash')}}
+function sheet(html){if(!sheetOpen()){$('undo').hidden=true;undoCur=null}$('sheet').innerHTML='<div class="grab"></div>'+html;$('scrim').classList.add('on');$('sheet').scrollTop=0;const x=$('sx');if(x)x.onclick=hide}
+function hide(){$('scrim').classList.remove('on');if(typeof stopMic==='function')stopMic();render()}
+const sheetOpen=()=>$('scrim').classList.contains('on');
+$('scrim').addEventListener('click',e=>{if(e.target===$('scrim'))hide()});
+const shHead=t=>`<div class="sh"><h2>${t}</h2><button class="x" id="sx" aria-label="Закрыть">${X}</button></div>`;
+const chip=(attr,val,on,label,color)=>`<button ${attr}="${esc(val)}" class="${on?'on':''}">${color?`<span class="d" style="background:${color}"></span>`:''}${label}</button>`;
+const sphPick=(cur,attr)=>ORDER.map(k=>chip(attr||'data-s',k,cur===k,SPH[k][0],SPH[k][1])).join('');
+const dayLabel=k=>k===TODAY?'Сегодня':k===addDays(TODAY,1)?'Завтра':k===addDays(TODAY,-1)?'Вчера':'';
+
+/* ---------- элементы плана (задача / клиент / привычка) ---------- */
+function vmTask(t){const over=!t.done&&t.date&&t.date<TODAY,g=t.goal&&get(t.goal);
+  const sub=[over?`<span class="over">просрочено ${dBetween(t.date,TODAY)} дн.</span>`:'',g?`<span class="gl">◎ ${esc(g.title)}</span>`:'',t.rep?'🔁':'',t.res==='no'&&t.why?esc(t.why):''].filter(Boolean).join(' · ');
+  return{kind:'task',id:t.id,title:t.title||'Задача',sub,sph:t.sph,time:t.time,done:!!t.done,fail:t.res==='no',date:t.date}}
+function vmClient(c){return{kind:'client',id:c.id,title:(c.name||'Клиент')+(c.job?' · '+c.job:''),sub:[c.addr?esc(c.addr):'',c.amount?money(c.amount):''].filter(Boolean).join(' · '),sph:'work',time:c.time,done:!!c.done,date:c.date}}
+function vmHabit(h,k){const st=hStreak(h),cnt=h.kind==='count'?{v:hval(h,k),t:h.target||1}:null;
+  return{kind:'habit',id:h.id,k,title:h.title,sub:[h.freq==='week'?weekCount(h,k)+' из '+(h.n||3)+' за неделю':'',st.v>1&&k===TODAY?'🔥'+st.v:'',cnt&&h.unit?esc(h.unit):''].filter(Boolean).join(' · '),sph:h.sph,time:h.time,done:hDone(h,k),count:cnt}}
+function planFor(k){const L=[];const ts=tasksOn(k);if(k===TODAY)ts.push(...overdue());ts.forEach(t=>L.push(vmTask(t)));
+  clients().filter(c=>c.date===k).forEach(c=>L.push(vmClient(c)));
+  habits().filter(h=>hDue(h,k)&&(!h.from||k>=h.from)).forEach(h=>L.push(vmHabit(h,k)));return L}
+const rkey=it=>it.kind+'|'+it.id+'|'+(it.k||'');
+function rowHtml(it,doneRow){const c=SPH[it.sph]?SPH[it.sph][1]:'#888',k=rkey(it),swL=it.kind!=='habit';
+  const right=it.count?`<div class="cnt"><button data-dec="${esc(k)}" aria-label="Минус">−</button><span class="v">${Math.round(it.count.v)}<small>/${Math.round(it.count.t)}</small></span><button data-inc="${esc(k)}" aria-label="Плюс">+</button></div>`:'';
+  const acts=doneRow?(it.kind==='task'?[['b','reopen','Вернуть'],['r','del','Удалить']]:it.kind==='client'?[['b','reopen','Не сделано'],['','card','Карточка']]:[])
+    :it.kind==='task'?[['g','done','Сделано'],['r','fail','Не вышло'],['b','tom','На завтра'],['','other','Другой день'],['','edit','Изменить'],['r','del','Удалить']]
+    :it.kind==='client'?[['g','done','Сделано'],['','card','Карточка'],['b','tom','На завтра'],['','other','Другой день'],['','edit','Изменить'],['r','del','Удалить']]
+    :[['g','done',it.done?'Снять отметку':'Сделано'],['','hopen','Привычка']];
+  return `<div class="it${openKey===k?' open':''}" data-key="${esc(k)}" data-swl="${swL?1:0}"><div class="bgR">✓ Сделано</div><div class="bgL">На завтра →</div>
+  <div class="row1" data-row="${esc(k)}"><span class="tm">${it.time?esc(it.time):''}</span><button class="ck${it.done?(it.fail?' fail':' on'):''}" data-ck="${esc(k)}" aria-label="Отметить">${it.done?(it.fail?'✕':'✓'):''}</button>
+  <div class="tx"><b>${esc(it.title)}</b><small><span class="tag" style="background:${c}"></span>${it.sub||esc(SPH[it.sph]?SPH[it.sph][0]:'')}</small>${it.count?`<div class="mini"><i style="width:${Math.min(100,it.count.v/it.count.t*100)}%;background:${c}"></i></div>`:''}</div>${right}</div>
+  ${acts.length?`<div class="acts${acts.length>4?' a5':''}">${acts.map(([cl,a,l])=>`<button class="${cl}" data-a="${a}" data-k="${esc(k)}">${l}</button>`).join('')}</div>`:''}</div>`}
+function groupsHtml(items,ctx,allItems){allItems=allItems||items;
+  const tm=x=>x.time?tmin(x.time):1e4,ord=[...items].sort((a,b)=>tm(a)-tm(b));
+  return ORDER.map(s=>{const its=ord.filter(i=>i.sph===s),tot=allItems.filter(i=>i.sph===s),dn=tot.filter(i=>i.done).length;if(!tot.length)return'';const c=SPH[s][1],ck=ctx+s;
+    return `<div class="grp${collapsed[ck]?' col':''}" data-g="${s}"><button class="gh" data-gh="${ck}"><span class="dt" style="background:${c}"></span><b>${SPH[s][0]}</b><span class="gc">${dn} из ${tot.length}</span><span class="gbar"><i style="width:${dn/tot.length*100}%;background:${c}"></i></span><span class="chev">▾</span></button><div class="list">${its.map(i=>rowHtml(i)).join('')||'<div style="color:var(--mut);font-size:13px;padding:4px 6px 8px">Всё сделано ✓</div>'}</div></div>`}).join('')}
+function doneHtml(done,ctx){return done.length?`<button class="done-h" data-dh="${ctx}"><span>Сделано · ${done.length}</span><span>${showDone[ctx]?'скрыть ▴':'показать ▾'}</span></button><div class="done-list ${showDone[ctx]?'on':''}">${done.map(i=>rowHtml(i,true)).join('')}</div>`:''}
+const parseKey=k=>{const[kind,id,d]=String(k).split('|');return{kind,id,k:d||null}};
+
+/* действия */
+function taskSet(id,p){const t=getTask(id);if(!t)return null;const r=t.virtual?realize(t):t;return patch(r.id,p)}
+function closeTask(id,res,why){const t=getTask(id);if(!t)return;tx(res==='ok'?'Сделано: '+t.title:'Закрыто «не вышло»',()=>taskSet(id,{done:true,res,why:why||null,doneAt:now()}))}
+function reopenTask(id){tx('Вернул в работу',()=>taskSet(id,{done:false,res:null,why:null,doneAt:null}))}
+function moveTask(id,k){const t=getTask(id);if(!t)return;tx(k?'Перенесено на '+fmt(k,{weekday:'short',day:'numeric',month:'short'}):'Убрано в «Без даты»',()=>taskSet(id,{date:k||null,done:false,res:null,moved:(t.moved||0)+1}))}
+function delTask(id){const t=getTask(id);if(!t)return;tx('Удалено: '+t.title,()=>{const r=t.virtual?realize(t):t;remove(r.id)})}
+function clientDone(id,on){const c=get(id);if(!c)return;tx(on?(c.name||'Клиент')+(c.amount?': +'+money(c.amount)+' в выручку':': сделано'):'Отметка снята',()=>{patch(id,{done:on,doneAt:on?now():null});
+  moneyRecs().filter(m=>m.ref===id).forEach(m=>remove(m.id));if(on&&c.amount>0)add('money',{k:'rev',c:'Клиенты',v:c.amount,date:c.date&&c.date<=TODAY?c.date:TODAY,ref:id,note:c.name})})}
+function moveClient(id,k){const c=get(id);if(!c)return;tx('Перенесено на '+fmt(k,{weekday:'short',day:'numeric',month:'short'}),()=>patch(id,{date:k}))}
+function habitToggle(id,k){const h=get(id);if(!h)return;const on=!hDone(h,k);tx(on?h.title+' ✓':'Отметка снята',()=>setH(h,k,on?(h.kind==='count'?(h.target||1):1):0))}
+function habitStep(id,k,d){const h=get(id);if(!h)return;const was=hDone(h,k);txLog=null;setH(h,k,Math.max(0,hval(h,k)+d));if(!was&&hDone(h,k))toast(h.title+' — норма на сегодня ✓')}
+function doDone(p,on){if(p.kind==='task'){on?closeTask(p.id,'ok'):reopenTask(p.id)}else if(p.kind==='client')clientDone(p.id,on);else habitToggle(p.id,p.k)}
+function itemDone(p){if(p.kind==='task'){const t=getTask(p.id);return t&&t.done}if(p.kind==='client'){const c=get(p.id);return c&&c.done}const h=get(p.id);return h&&hDone(h,p.k)}
+function moveItem(p,k){p.kind==='task'?moveTask(p.id,k):moveClient(p.id,k)}
+function baseDate(p){if(p.kind==='task'){const t=getTask(p.id);return t&&t.date&&t.date>=TODAY?t.date:TODAY}const c=get(p.id);return c&&c.date&&c.date>=TODAY?c.date:TODAY}
+function doAct(a,p,btn){openKey=null;
+  if(a==='done')doDone(p,p.kind==='habit'?null:true);
+  if(a==='reopen')doDone(p,false);
+  if(a==='fail'){failSheet(p.id);return}
+  if(a==='tom')moveItem(p,addDays(baseDate(p),1));
+  if(a==='del'){p.kind==='task'?delTask(p.id):(()=>{const c=get(p.id);tx('Удалено: '+(c&&c.name||'клиент'),()=>{moneyRecs().filter(m=>m.ref===p.id).forEach(m=>remove(m.id));remove(p.id)})})()}
+  if(a==='edit'){p.kind==='task'?taskForm(getTask(p.id)):clientForm(get(p.id));return}
+  if(a==='card'){clientCard(p.id);return}
+  if(a==='hopen'){habitSheet(p.id);return}
+  if(a==='other'){openKey=rkeyOf(p);const box=btn.closest('.it'),ex=box.querySelector('.days7');if(ex){ex.remove();return}const d=document.createElement('div');d.className='days7';const b0=baseDate(p);
+    d.innerHTML=Array.from({length:7},(_,j)=>{const k=addDays(b0,j+2);return `<button data-mv="${k}">${fmt(k,{weekday:'short',day:'numeric'})}</button>`}).join('')+(p.kind==='task'?'<button data-mv="">Без даты</button>':'')+'<button data-mvp="1">Выбрать дату…</button>';box.appendChild(d);
+    d.querySelectorAll('[data-mv]').forEach(x=>x.onclick=ev=>{ev.stopPropagation();openKey=null;moveItem(p,x.dataset.mv||null);render()});
+    d.querySelector('[data-mvp]').onclick=ev=>{ev.stopPropagation();datePick('Перенести на',b0,k=>{openKey=null;moveItem(p,k)})};return}
+  render()}
+const rkeyOf=p=>p.kind+'|'+p.id+'|'+(p.k||'');
+function datePick(title,def,cb){sheet(shHead(title)+`<input type="date" class="inp" id="dpk" value="${def}"><button class="go" id="dpGo">Готово</button>`);$('dpGo').onclick=()=>{const v=$('dpk').value;if(!isDate(v)){toast('Выбери дату');return}hide();cb(v);render()}}
+function bindRows(root){
+  root.querySelectorAll('[data-gh]').forEach(b=>b.onclick=()=>{collapsed[b.dataset.gh]=!collapsed[b.dataset.gh];render()});
+  root.querySelectorAll('[data-dh]').forEach(b=>b.onclick=()=>{showDone[b.dataset.dh]=!showDone[b.dataset.dh];render()});
+  root.querySelectorAll('[data-ck]').forEach(b=>b.onclick=e=>{e.stopPropagation();const p=parseKey(b.dataset.ck);openKey=null;doDone(p,p.kind==='habit'?null:!itemDone(p));render();buzz(root.querySelector(`[data-row="${CSS.escape(b.dataset.ck)}"]`))});
+  root.querySelectorAll('[data-inc],[data-dec]').forEach(b=>b.onclick=e=>{e.stopPropagation();const kk=b.dataset.inc||b.dataset.dec,p=parseKey(kk);habitStep(p.id,p.k,b.dataset.inc?1:-1);render();buzz(root.querySelector(`[data-row="${CSS.escape(kk)}"]`))});
+  root.querySelectorAll('[data-a]').forEach(b=>b.onclick=e=>{e.stopPropagation();doAct(b.dataset.a,parseKey(b.dataset.k),b)});
+  root.querySelectorAll('.it').forEach(swipe)}
+function swipe(it){const row=it.querySelector('.row1');let x0=null,y0=0,dx=0,moved=false;const k=it.dataset.key,swL=it.dataset.swl==='1';
+  row.addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;x0=e.clientX;y0=e.clientY;dx=0;moved=false;try{row.setPointerCapture(e.pointerId)}catch(_){}});
+  row.addEventListener('pointermove',e=>{if(x0===null)return;dx=e.clientX-x0;if(!swL&&dx<0)dx=0;if(!moved&&Math.abs(dx)>8&&Math.abs(dx)>Math.abs(e.clientY-y0)){moved=true;row.classList.add('drag')}if(moved){row.style.transform=`translateX(${Math.max(-140,Math.min(140,dx))}px)`;it.style.setProperty('--rh',row.offsetHeight+'px');it.classList.toggle('swR',dx>0);it.classList.toggle('swL',dx<0)}});
+  const end=()=>{if(x0===null)return;row.classList.remove('drag');const d=dx;x0=null;const p=parseKey(k);
+    if(moved&&d>80){row.style.transform='translateX(110%)';setTimeout(()=>{openKey=null;if(!itemDone(p))doDone(p,p.kind==='habit'?null:true);render()},170);buzz()}
+    else if(moved&&d<-80&&swL){row.style.transform='translateX(-110%)';setTimeout(()=>{openKey=null;moveItem(p,addDays(baseDate(p),1));render()},170);buzz()}
+    else{row.style.transform='';it.classList.remove('swR','swL');if(!moved){openKey=openKey===k?null:k;render()}}};
+  row.addEventListener('pointerup',end);row.addEventListener('pointercancel',()=>{x0=null;row.style.transform='';row.classList.remove('drag');it.classList.remove('swR','swL')})}
+function failSheet(id){const t=getTask(id);if(!t)return;sheet(shHead('Почему не вышло?')+`<div class="hint" style="margin:0 2px 8px">«${esc(t.title)}» закроется с пометкой ✕ — в Итогах видно, что чаще мешает.</div><div class="why">${WHY.map(w=>`<button data-why="${esc(w)}">${esc(w)}</button>`).join('')}</div><button class="go" id="fTom" style="background:var(--card2);color:var(--ink)">Не закрывать — перенести на завтра</button>`);
+  $('sheet').querySelectorAll('[data-why]').forEach(b=>b.onclick=()=>{closeTask(id,'no',b.dataset.why);hide()});$('fTom').onclick=()=>{moveTask(id,addDays(TODAY,1));hide()}}
+
+/* ---------- СЕГОДНЯ ---------- */
+function paintToday(){const k=TODAY,L=planFor(k),done=L.filter(i=>i.done),todo=L.filter(i=>!i.done),m=moneyIn(k,k),dr=dayRec(k);
+  const biz=[m.rev?'+'+money(m.rev):'',m.bc?'−'+money(m.bc):''].filter(Boolean).join(' '),me=[m.pi?'+'+money(m.pi):'',m.pe?'−'+money(m.pe):''].filter(Boolean).join(' ');
+  let h=`<div class="hdr"><div class="hd"><small>${esc(new Date().toLocaleDateString('ru-RU',{weekday:'long',day:'numeric',month:'long'}))}</small><h1>Сегодня</h1></div><button class="gear" id="gear" aria-label="Настройки">${GEAR}</button></div>
+  <button class="prog" id="prog"><div class="row"><span>Прогресс дня</span><b id="progT">${L.length?done.length+' из '+L.length:'—'}</b></div><div class="bar"><i id="progB" style="width:${L.length?done.length/L.length*100:0}%"></i></div><div class="left${showLeft?' on':''}" id="left">${todo.length?'Осталось: '+todo.map(i=>esc(i.title.split(' · ')[0])).join(', '):(L.length?'Всё сделано 🎉':'')}</div></button>
+  <div class="money" id="money"><div class="t" id="mList"><small>Сегодня чистыми · бизнес</small><b id="net">${money(m.net)}</b><div class="sub" id="netSub">${esc([biz?'бизнес '+biz:'',me?'личное '+me:''].filter(Boolean).join(' · ')||'нажми «+», чтобы внести приход или расход')}</div></div><button class="plus" id="mPlus" aria-label="Добавить деньги">+</button></div>`;
+  if(!L.length)h+=`<div class="sec"><h3>План</h3></div><div class="empty"><b>День пока пустой</b>Нажми микрофон и скажи, что по плану: «в 10 Джонсон покраска 300, купить краску». Или добавь задачу во вкладке «Задачи», привычку — в «Целях».</div>`;
+  else h+=`<div class="sec"><h3>План</h3><span>свайп → сделано · ← завтра</span></div>`+(todo.length?groupsHtml(todo,'t',L):'<div class="empty"><b>Всё сделано</b>Хороший день.</div>');
+  h+=`<div id="doneBox">${doneHtml(done,'today')}</div>`;
+  h+=dr.closed?`<div class="closed">День закрыт · оценка ${dr.rate||'—'} · <button class="link" id="closeDay" style="color:var(--blu);font-weight:700">изменить</button></div>`:`<button class="close" id="closeDay"><div style="font-size:24px">🌙</div><div><b>Закрыть день</b><span>оценка дня и что делать с несделанным</span></div></button>`;
+  const root=$('tToday');root.innerHTML=h;bindRows(root);
+  $('gear').onclick=openSettings;$('prog').onclick=()=>{showLeft=!showLeft;render()};$('mPlus').onclick=()=>openMoney();$('mList').onclick=()=>moneyList(k);$('closeDay').onclick=closeDaySheet}
+/* калькулятор денег */
+let mD='in',mW='biz',mV='',mC=null,mDate=null;
+const MKEY=(d,w)=>d==='in'?(w==='biz'?'rev':'pi'):(w==='biz'?'bc':'pe');
+function openMoney(pre){pre=pre||{};mD=pre.d||'in';mW=pre.w||'biz';mV='';mC=null;mDate=pre.date||TODAY;paintMoney()}
+function paintMoney(){const k=MKEY(mD,mW);
+  sheet(shHead('Деньги')+`<div class="seg two"><button data-d="in" class="${mD==='in'?'on':''}">＋ Приход</button><button data-d="out" class="${mD==='out'?'on':''}">− Расход</button></div>
+  <div class="seg two"><button data-w="biz" class="${mW==='biz'?'on':''}">Бизнес</button><button data-w="me" class="${mW==='me'?'on':''}">Личное и семья</button></div>
+  <div class="mlabel">Записываю: <b>${KL[k][0]}</b>${mDate!==TODAY?' · '+fmt(mDate,{day:'numeric',month:'short'}):''}</div>
+  <div class="disp ${mV?'':'ph'}">${mD==='in'?'+':'−'}$${esc(mV||'0')}</div>
+  <div class="cats">${CATS[k].map(c=>`<button data-c="${esc(c)}" class="${mC===c?'on':''}">${esc(c)}</button>`).join('')}</div>
+  ${k==='pe'&&mC==='Кредиты'&&debts().length?`<div class="small" style="text-align:center">Платёж по долгу удобнее вносить в «Цели → Закрыть долги» — он сам спишется с нужной карты.</div>`:''}
+  <div class="pad">${['1','2','3','4','5','6','7','8','9','.','0','⌫'].map(x=>`<button data-kp="${x}">${x}</button>`).join('')}</div>
+  <button class="go" id="mGo" ${+mV>0?'':'disabled'}>${+mV>0?'Добавить '+(mD==='in'?'+':'−')+'$'+esc(mV):'Введи сумму'}</button>`);
+  const S=$('sheet');S.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>{mD=b.dataset.d;mC=null;paintMoney()});
+  S.querySelectorAll('[data-w]').forEach(b=>b.onclick=()=>{mW=b.dataset.w;mC=null;paintMoney()});
+  S.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>{mC=mC===b.dataset.c?null:b.dataset.c;paintMoney()});
+  S.querySelectorAll('[data-kp]').forEach(b=>b.onclick=()=>{const x=b.dataset.kp;if(x==='⌫')mV=mV.slice(0,-1);else if(x==='.'){if(!mV.includes('.'))mV=(mV||'0')+'.'}else if(mV.replace('.','').length<7&&!(mV.includes('.')&&mV.split('.')[1].length>=2))mV=(mV==='0'?'':mV)+x;paintMoney()});
+  $('mGo').onclick=()=>{const v=Math.round(num(mV)*100)/100;if(!(v>0))return;const kk=k,c=mC||'Другое',d=mDate;hide();tx(KL[kk][0]+' · '+c+': '+money(v),()=>add('money',{k:kk,c,v,date:d}));buzz($('money'))}}
+function moneyList(k){const L=moneyRecs().filter(m=>m.date===k).sort((a,b)=>a.upd<b.upd?1:-1);
+  sheet(shHead('Деньги · '+esc(fmt(k,{day:'numeric',month:'long'})))+(L.length?L.map(m=>`<div class="mrow"><span class="d" style="background:${KL[m.k][1]}"></span><div class="t">${esc(m.c||'')}${m.note?' · '+esc(m.note):''}<small>${KL[m.k][0]}${m.ref?' · от клиента':''}${m.debt?' · платёж по долгу':''}</small></div><b>${m.k==='rev'||m.k==='pi'?'+':'−'}${money(m.v)}</b><button class="del" data-dm="${esc(m.id)}" aria-label="Удалить">×</button></div>`).join(''):'<div class="hint">За этот день записей нет.</div>')+`<button class="go" id="mlAdd">+ Добавить</button>`);
+  $('sheet').querySelectorAll('[data-dm]').forEach(b=>b.onclick=()=>{const m=get(b.dataset.dm);if(!m)return;tx('Запись удалена',()=>{remove(m.id);if(m.ref){const c=get(m.ref);if(c&&c.done)patch(c.id,{done:false})}});moneyList(k)});$('mlAdd').onclick=()=>openMoney({date:k})}
+function closeDaySheet(){const k=TODAY,dr=dayRec(k);let r=dr.rate||0;const left=planFor(k).filter(i=>!i.done&&i.kind!=='habit');
+  const p=()=>{sheet(shHead('Закрыть день')+`<div style="color:var(--mut);font-size:14px">Как прошёл день? 1 — тяжёлый, 5 — отличный</div><div class="rate">${[1,2,3,4,5].map(n=>`<button data-r="${n}" class="${r===n?'on':''}">${n}</button>`).join('')}</div>
+   ${left.length?`<div class="lbl">Не сделано · ${left.length}</div><div class="small" style="margin-top:0">${left.map(i=>esc(i.title)).join(', ')}</div><div class="why" style="margin-top:8px"><button id="cdTom">Всё на завтра</button><button id="cdKeep">Оставить как есть</button></div>`:''}
+   <label class="fld"><small>Заметка о дне (необязательно)</small><textarea class="inp" id="cdN" maxlength="2000" placeholder="Что получилось, что мешало">${esc(dr.note||'')}</textarea></label>
+   <button class="btn2" id="cdV" style="margin-top:8px">🎙 Надиктовать итог: выручка, расходы, привычки</button>
+   <button class="go" id="cGo" ${r?'':'disabled'}>Закрыть день</button>`);
+   $('sheet').querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>{r=+b.dataset.r;const n=$('cdN').value;p();$('cdN').value=n});
+   if($('cdTom'))$('cdTom').onclick=()=>{tx('Перенесено на завтра: '+left.length,()=>left.forEach(i=>i.kind==='task'?taskSet(i.id,{date:addDays(TODAY,1)}):patch(i.id,{date:addDays(TODAY,1)})));const n=$('cdN').value;left.length=0;p();$('cdN').value=n};
+   if($('cdKeep'))$('cdKeep').onclick=()=>{const n=$('cdN').value;left.length=0;p();$('cdN').value=n};
+   $('cdV').onclick=()=>{patchDay(k,{note:$('cdN').value.slice(0,2000)});openVoice('evening')};
+   $('cGo').onclick=()=>{const n=$('cdN').value.slice(0,2000);hide();tx('День закрыт · оценка '+r,()=>patchDay(k,{rate:r,note:n,closed:true}))}};p()}
+
+/* ---------- КАЛЕНДАРЬ ---------- */
+let calSel=TODAY,calAnchor=TODAY,calView='week',calF='all';
+function ringSvg(p,c){const r=10,C=2*Math.PI*r;return `<svg viewBox="0 0 26 26"><circle cx="13" cy="13" r="${r}" fill="none" stroke="${c}" stroke-opacity=".2" stroke-width="3.5"/><circle cx="13" cy="13" r="${r}" fill="none" stroke="${c}" stroke-width="3.5" stroke-linecap="round" stroke-dasharray="${C*Math.max(p,.001)} ${C}" transform="rotate(-90 13 13)"/></svg>`}
+const calItems=k=>planFor(k).filter(i=>calF==='all'||i.sph===calF);
+const showMoney=()=>calF==='all'||calF==='work'||calF==='fin';
+function paintCal(){const a=parse(calAnchor),WD=['пн','вт','ср','чт','пт','сб','вс'];
+  let h=`<div class="top"><div><small>${a.getFullYear()}</small><h1 style="text-transform:capitalize">${esc(a.toLocaleDateString('ru-RU',{month:'long'}))}</h1></div><div class="nav"><button id="cPrev" aria-label="Назад">‹</button><button class="td" id="cTdy">Сегодня</button><button id="cNext" aria-label="Вперёд">›</button></div></div>
+  <div class="vseg"><button data-v="week" class="${calView==='week'?'on':''}">Неделя</button><button data-v="month" class="${calView==='month'?'on':''}">Месяц</button></div>
+  <div class="chips">${chip('data-f','all',calF==='all','Все')}${ORDER.map(s=>chip('data-f',s,calF===s,SPH[s][0],SPH[s][1])).join('')}</div>`;
+  if(calView==='week'){const w=monday(calAnchor);h+=`<div class="week">${Array.from({length:7},(_,i)=>{const k=addDays(w,i),its=calItems(k),dn=its.filter(x=>x.done).length,mm=moneyIn(k,k),has=mm.rev||mm.bc;
+    return `<button class="wd${k===calSel?' sel':''}${k===TODAY?' today':''}" data-day="${k}"><small>${WD[i]}</small><b>${parse(k).getDate()}</b>${ringSvg(its.length?dn/its.length:0,k===calSel?'#04130D':'#34D399')}<span class="m">${has&&showMoney()?sm(mm.net):''}</span></button>`}).join('')}</div>`}
+  else{const y=a.getFullYear(),mo=a.getMonth(),first=new Date(y,mo,1),start=addDays(key(first),-((first.getDay()+6)%7)),last=key(new Date(y,mo+1,0)),ms=moneyIn(key(first),last);let g=WD.map(w=>`<div class="h">${w}</div>`).join('');
+    for(let i=0;i<42;i++){const k=addDays(start,i),dd=parse(k),inM=dd.getMonth()===mo;if(i===35&&!inM)break;const its=calItems(k),dn=its.filter(x=>x.done).length,mm=moneyIn(k,k),has=mm.rev||mm.bc,sp=[...new Set(its.map(x=>x.sph))].slice(0,4);
+      g+=`<button class="dc${inM?'':' out'}${k===TODAY?' today':''}${k===calSel?' sel':''}" data-day="${k}">${dd.getDate()}${k<=TODAY&&its.length?`<span class="pb"><i style="width:${dn/its.length*100}%"></i></span>`:`<span class="dots">${sp.map(x=>`<i style="background:${SPH[x][1]}"></i>`).join('')}</span>`}<span class="m">${has&&inM&&showMoney()?sm(mm.net):''}</span></button>`}
+    h+=`<div class="month"><div class="mg">${g}</div><div class="mleg"><span>полоска — сделано, точки — план</span><span>за месяц чистыми <b>${money(ms.net)}</b></span></div></div>`}
+  const its=calItems(calSel),done=its.filter(i=>i.done),todo=its.filter(i=>!i.done),mm=moneyIn(calSel,calSel),past=calSel<TODAY;
+  h+=`<div class="dayh"><h2>${esc((dayLabel(calSel)?dayLabel(calSel)+', ':'')+fmt(calSel,{weekday:'short',day:'numeric',month:'long'}))}</h2><button id="addDay">+ добавить</button></div>
+  <div class="dsum"><div><small>сделано</small><b>${done.length}/${its.length}</b></div><button id="dsM" style="text-align:left;background:linear-gradient(180deg,#16161F,#0F0F15);border:1px solid rgba(255,255,255,.06);border-radius:14px;padding:8px 10px"><small style="display:block;font-size:11px;color:var(--mut)">чистыми</small><b style="font-size:16px;font-family:var(--mono)">${mm.rev||mm.bc?money(mm.net):'—'}</b></button><div><small>клиентов</small><b>${its.filter(i=>i.kind==='client').length}</b></div></div>`;
+  h+=its.length?groupsHtml(todo,'c',its):`<div class="empty" style="margin-top:10px"><b>${past?'В этот день ничего не было':'Пока пусто'}</b>${past?'':'Нажми «+ добавить» или скажи в микрофон: «в пятницу в 10 Ли, кухня, 600».'}</div>`;
+  h+=doneHtml(done,'cal');
+  const root=$('tCal');root.innerHTML=h;bindRows(root);
+  root.querySelectorAll('[data-day]').forEach(b=>b.onclick=()=>{calSel=b.dataset.day;openKey=null;if(calView==='month'&&parse(calSel).getMonth()!==parse(calAnchor).getMonth())calAnchor=calSel;if(calView==='week')calAnchor=calSel;render()});
+  root.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{calF=b.dataset.f;render()});
+  root.querySelectorAll('.vseg [data-v]').forEach(b=>b.onclick=()=>{calView=b.dataset.v;calAnchor=calSel;render()});
+  $('cPrev').onclick=()=>{if(calView==='week'){calAnchor=addDays(calAnchor,-7);calSel=addDays(calSel,-7)}else{const d=parse(calAnchor);calAnchor=key(new Date(d.getFullYear(),d.getMonth()-1,1))}render()};
+  $('cNext').onclick=()=>{if(calView==='week'){calAnchor=addDays(calAnchor,7);calSel=addDays(calSel,7)}else{const d=parse(calAnchor);calAnchor=key(new Date(d.getFullYear(),d.getMonth()+1,1))}render()};
+  $('cTdy').onclick=()=>{calAnchor=TODAY;calSel=TODAY;render()};
+  $('dsM').onclick=()=>moneyList(calSel);
+  $('addDay').onclick=()=>addChoice(calSel)}
+function addChoice(k){sheet(shHead('Добавить на '+esc(fmt(k,{weekday:'short',day:'numeric',month:'short'})))+`<div style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px">${[['client','👷','Клиент'],['task','✓','Задача'],['money','$','Деньги'],['voice','🎙','Голосом']].map(([a,e,l])=>`<button data-add="${a}" style="padding:16px 4px;border-radius:16px;background:var(--card);font-weight:700;display:flex;flex-direction:column;align-items:center;gap:6px"><span style="font-size:22px">${e}</span>${l}</button>`).join('')}</div>`);
+  $('sheet').querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>{const a=b.dataset.add;if(a==='client')clientForm(null,k);if(a==='task')taskForm(null,{date:k});if(a==='money')openMoney({date:k});if(a==='voice')openVoice('any')})}
+
+/* ---------- КЛИЕНТ ---------- */
+const telHref=p=>{const d=String(p||'').replace(/[^\d+]/g,'').slice(0,20);return d.replace(/\+/g,'').length>=7?d:''};
+function clientCard(id){const c=get(id);if(!c)return;const tel=telHref(c.phone),maps=c.addr?'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(c.addr):'';
+  sheet(shHead('Клиент')+`<div class="ccard"><div class="big2">${esc(c.name||'Клиент')}</div><div class="meta">${esc(c.job||'')}${c.job?'<br>':''}${c.date?esc(fmt(c.date,{weekday:'long',day:'numeric',month:'long'})):'без даты'}${c.time?' · '+esc(c.time):''}${c.amount?' · '+money(c.amount):''}<br>${c.addr?'📍 '+esc(c.addr)+'<br>':''}${c.phone?'📞 '+esc(c.phone)+'<br>':''}${c.src?'Откуда: '+esc(c.src)+'<br>':''}${c.done?'<span style="color:var(--grn)">✓ Сделано, сумма в выручке</span>':'Запланировано'}</div>${c.note?`<div class="small" style="white-space:pre-wrap">${esc(c.note)}</div>`:''}</div>
+  <div class="cbtn"><a class="${tel?'':'off'}" href="${tel?'tel:'+esc(tel):'#'}"><span>📞</span>Позвонить</a><a class="${tel?'':'off'}" href="${tel?'sms:'+esc(tel):'#'}"><span>💬</span>Написать</a><a class="${maps?'':'off'}" href="${esc(maps||'#')}" target="_blank" rel="noopener noreferrer"><span>🗺</span>Маршрут</a></div>
+  <div class="rowb"><button id="ccDone" style="color:${c.done?'var(--mut)':'var(--grn)'}">${c.done?'Снять «сделано»':'Сделано'}</button><button id="ccEd">Изменить</button></div>`);
+  $('ccDone').onclick=()=>{clientDone(id,!c.done);hide()};$('ccEd').onclick=()=>clientForm(get(id))}
+function clientForm(c,date){const isNew=!c;c=c||{date:date||TODAY};
+  sheet(shHead(isNew?'Новый клиент':'Изменить клиента')+`<label class="fld"><small>Имя</small><input class="inp" id="cfN" maxlength="80" value="${esc(c.name||'')}" placeholder="Джонсон"></label>
+  <label class="fld"><small>Работа</small><input class="inp" id="cfJ" maxlength="160" value="${esc(c.job||'')}" placeholder="покраска забора"></label>
+  <div class="g2"><label class="fld"><small>Сумма, $</small><input class="numi" id="cfA" inputmode="decimal" value="${c.amount||''}" placeholder="300"></label><label class="fld"><small>Откуда</small><input class="inp" id="cfS" maxlength="40" value="${esc(c.src||'')}" placeholder="Thumbtack"></label></div>
+  <div class="g2"><label class="fld"><small>Дата</small><input type="date" class="inp" id="cfD" value="${esc(c.date||'')}"></label><label class="fld"><small>Время</small><input type="time" class="inp" id="cfT" value="${esc(c.time||'')}"></label></div>
+  <label class="fld"><small>Телефон</small><input class="inp" id="cfP" type="tel" maxlength="30" value="${esc(c.phone||'')}" placeholder="+1 720 …"></label>
+  <label class="fld"><small>Адрес</small><input class="inp" id="cfAd" maxlength="200" value="${esc(c.addr||'')}" placeholder="1420 Elm St, Morrison"></label>
+  <label class="fld"><small>Заметка</small><textarea class="inp" id="cfNo" maxlength="1000">${esc(c.note||'')}</textarea></label>
+  <button class="go" id="cfGo">${isNew?'Добавить':'Сохранить'}</button>`);
+  $('cfGo').onclick=()=>{const name=$('cfN').value.trim();if(!name){toast('Напиши имя клиента');$('cfN').focus();return}const d=$('cfD').value,t=$('cfT').value,amt=num($('cfA').value);
+    const o={name,job:$('cfJ').value.trim(),amount:amt,src:$('cfS').value.trim(),date:isDate(d)?d:null,time:isTime(t)?t:null,phone:$('cfP').value.trim(),addr:$('cfAd').value.trim(),note:$('cfNo').value};
+    hide();tx(isNew?'Клиент добавлен':'Сохранено',()=>{if(isNew)add('client',{...o,done:false});else{patch(c.id,o);if(c.done){moneyRecs().filter(m=>m.ref===c.id).forEach(m=>patch(m.id,{v:amt,date:o.date&&o.date<=TODAY?o.date:m.date}))}}})}}
