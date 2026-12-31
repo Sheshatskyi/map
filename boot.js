@@ -6,7 +6,7 @@ function banners(){const b=[];
   const n=Object.values(DB.recs).filter(r=>!r.del).length,lb=LS.lastBackup?dBetween(key(new Date(LS.lastBackup)),TODAY):null,since=LS.first?dBetween(key(new Date(LS.first)),TODAY):0;
   if(storeOK&&n>=10&&(lb==null?since>=3:lb>=7))b.push(`<div class="ban ok"><div class="t"><b>Сохрани копию.</b> ${lb==null?'Копии ещё не было':'Последняя — '+lb+' дн. назад'}. Одно нажатие — в Google Диск или Telegram.</div><button id="bkB">Сохранить</button></div>`);
   $('banners').innerHTML=b.join('');if($('updB'))$('updB').onclick=applyUpdate;if($('bkB'))$('bkB').onclick=saveBackup}
-function render(){const t=key(new Date());if(t!==TODAY){TODAY=t;if(calSel<TODAY&&calSel===addDays(TODAY,-1))calSel=TODAY;calAnchor=calSel}
+function render(){const t=key(new Date());if(t!==TODAY){if(typeof tdSel!=='undefined'&&(tdSel===TODAY||!tdUser))tdSel=t;TODAY=t;if(calSel<TODAY&&calSel===addDays(TODAY,-1))calSel=TODAY;calAnchor=calSel}
   document.querySelectorAll('.tab').forEach(s=>s.hidden=s.dataset.tab!==tab);document.querySelectorAll('.tabbar [data-go]').forEach(b=>b.classList.toggle('on',b.dataset.go===tab));
   banners();try{({today:paintToday,cal:paintCal,tasks:paintTasks,goals:paintGoals,sum:paintSum})[tab]()}catch(e){console.error(e);toast('Ошибка экрана: '+String(e.message||e).slice(0,80))}}
 document.querySelectorAll('.tabbar [data-go]').forEach(b=>b.onclick=()=>{tab=b.dataset.go;openKey=null;render();window.scrollTo(0,0)});

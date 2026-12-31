@@ -1,7 +1,7 @@
 /* Карта жизни v2 — ядро: данные, проверка, отмена. Данные хранятся в этом устройстве.
    Каждая запись готова к облаку: постоянный id, t (тип), upd (время изменения), del (удалена). */
 'use strict';
-const VERSION='2.0.0';
+const VERSION='2.1.0';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num=v=>{const n=parseFloat(String(v??'').replace(',','.').replace(/[^0-9.\-]/g,''));return isFinite(n)?n:0};
@@ -58,6 +58,7 @@ const SCHEMA={
   glog:{goal:V.ref,date:V.d,v:V.n(-1e9,1e9)},
   debt:{name:V.s(80),start:V.n(0,1e8),apr:V.n(0,100),min:V.n(0,1e7)},
   wish:{title:V.s(120),sph,note:V.s(300)},
+  idea:{text:V.s(4000),url:v=>typeof v==='string'&&/^https?:\/\/[^\s<>"'`]{3,500}$/i.test(v)?v:(v===null||v===''?null:undefined),tag:V.s(30),pin:V.b},
   day:{date:V.d,rate:V.int(1,5),note:V.s(2000),closed:V.b},
 };
 const TYPES=Object.keys(SCHEMA);
@@ -70,6 +71,7 @@ function cleanRec(r){if(!r||typeof r!=='object'||!TYPES.includes(r.t)||typeof r.
   if(r.t==='hl'&&(!o.h||!o.date))return null;
   if(r.t==='glog'&&(!o.goal||!o.date))return null;
   if(r.t==='rtask'&&(!o.f||!o.from))return o.del?o:null;
+  if(r.t==='idea'&&!o.text&&!o.del)return null;
   if(r.t==='goal'&&!o.type)o.type='once';
   if(r.t==='habit'){o.kind=o.kind||'check';o.freq=o.freq||'day'}
   return o}
