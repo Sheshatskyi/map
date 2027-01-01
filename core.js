@@ -1,7 +1,7 @@
 /* Карта жизни v2 — ядро: данные, проверка, отмена. Данные хранятся в этом устройстве.
    Каждая запись готова к облаку: постоянный id, t (тип), upd (время изменения), del (удалена). */
 'use strict';
-const VERSION='2.2.2';
+const VERSION='2.3.0';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num=v=>{const n=parseFloat(String(v??'').replace(',','.').replace(/[^0-9.\-]/g,''));return isFinite(n)?n:0};
@@ -50,7 +50,8 @@ const sph=V.e(ORDER);
 const SCHEMA={
   task:{title:V.s(200),sph,date:V.d,time:V.tm,goal:V.ref,done:V.b,res:V.e(['ok','no']),why:V.s(100),doneAt:V.iso,note:V.s(4000),rep:V.ref,odate:V.d,moved:V.int(0,999),debt:V.ref,amt:V.n(0,1e8),parent:V.ref,ord:V.int(0,1e6)},
   rtask:{title:V.s(200),sph,time:V.tm,goal:V.ref,f:V.e(['day','week','month']),wd:V.wd,md:V.int(1,31),from:V.d,until:V.d,debt:V.ref,amt:V.n(0,1e8)},
-  client:{name:V.s(80),job:V.s(160),amount:V.n(0,1e7),date:V.d,time:V.tm,phone:V.s(30),addr:V.s(200),note:V.s(1000),src:V.s(40),done:V.b,doneAt:V.iso},
+  contact:{name:V.s(80),phone:V.s(30),addr:V.s(200),src:V.s(40),note:V.s(1000)},
+  client:{contact:V.ref,nolink:V.b,name:V.s(80),job:V.s(160),amount:V.n(0,1e7),date:V.d,time:V.tm,phone:V.s(30),addr:V.s(200),note:V.s(1000),src:V.s(40),done:V.b,doneAt:V.iso},
   money:{k:V.e(['rev','bc','pi','pe']),c:V.s(40),v:V.n(0,1e8),date:V.d,note:V.s(200),ref:V.ref,debt:V.ref},
   habit:{title:V.s(80),sph,kind:V.e(['check','count']),target:V.n(0,1e6),unit:V.s(16),freq:V.e(['day','week']),n:V.int(1,7),goal:V.ref,time:V.tm,from:V.d,arch:V.b,auto:V.b},
   hl:{h:V.ref,date:V.d,v:V.n(0,1e7)},
@@ -99,8 +100,21 @@ function patch(id,p){const r=DB.recs[id];if(!r)return null;return put({...r,...p
 function remove(id){const r=DB.recs[id];if(r&&!r.del)put({...r,del:true})}
 function get(id){const r=DB.recs[id];return r&&!r.del?r:null}
 const all=t=>{const o=[];for(const r of Object.values(DB.recs))if(r.t===t&&!r.del)o.push(r);return o};
-function tx(label,fn,opt){opt=opt||{};txLog=new Map();let res;try{res=fn()}finally{const log=txLog;txLog=null;if(log.size&&opt.undo!==false)showUndo(label,log);else if(label)toast(label);if(typeof render==='function')render()}return res}
+function tx(label,fn,opt){opt=opt||{};txLog=new Map();let res;try{res=fn();try{[...txLog.keys()].forEach(id=>{const r=DB.recs[id];if(r&&r.t==='client'&&!r.del)linkJob(r)})}catch(e){}}finally{const log=txLog;txLog=null;if(log.size&&opt.undo!==false)showUndo(label,log);else if(label)toast(label);if(typeof render==='function')render()}return res}
 function undoLog(log){for(const [id,old] of log){if(old)put(old);else{const r=DB.recs[id];if(r)put({...r,del:true})}}}
+
+/* ---------- база клиентов: контакт (человек) + заказы ---------- */
+const normPhone=p=>{const d=String(p||'').replace(/\D/g,'');return d.length>=7?d.slice(-10):''};
+const contacts=()=>all('contact');
+const jobsOf=cid=>all('client').filter(c=>c.contact===cid).sort((a,b)=>(a.date||'')<(b.date||'')?1:-1);
+function findContact(name,phone){const ph=normPhone(phone),n=low(name);if(ph){const c=contacts().find(x=>normPhone(x.phone)===ph);if(c)return c}
+  if(n&&n!=='клиент'&&n.length>1)return contacts().find(x=>low(x.name)===n)||null;return null}
+function linkJob(j){if(!j||j.t!=='client'||j.del||j.nolink)return;let c=j.contact&&get(j.contact);
+  if(!c){const n=low(j.name);if(!normPhone(j.phone)&&(!n||n==='клиент'))return;c=findContact(j.name,j.phone)||add('contact',{name:j.name||'Клиент',phone:j.phone||'',addr:j.addr||'',src:j.src||''});if(!c)return;put({...DB.recs[j.id],contact:c.id})}
+  const cp={};if(!c.phone&&j.phone)cp.phone=j.phone;if(!c.addr&&j.addr)cp.addr=j.addr;if(!c.src&&j.src)cp.src=j.src;if(Object.keys(cp).length)patch(c.id,cp)}
+function linkAll(){all('client').filter(j=>!j.contact||!get(j.contact)).forEach(linkJob)}
+function contactStats(cid){const J=jobsOf(cid),done=J.filter(j=>j.done),total=done.reduce((s,j)=>s+(j.amount||0),0),dates=done.map(j=>j.date).filter(Boolean).sort();
+  return{jobs:J.length,done:done.length,total,first:dates[0]||null,last:dates[dates.length-1]||null,next:J.filter(j=>!j.done&&j.date&&j.date>=TODAY).map(j=>j.date).sort()[0]||null}}
 
 /* ---------- производные данные ---------- */
 const tasks=()=>all('task').filter(t=>!t.parent);

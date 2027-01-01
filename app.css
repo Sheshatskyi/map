@@ -426,3 +426,18 @@ input[type=date].inp,input[type=time].inp{color-scheme:dark}
 .wd .m.neg,.dc .m.neg{color:var(--red)}
 .wd .m.me,.dc .m.me{color:var(--pink)}
 .wd.sel .m.me{color:#9D174D}
+.step .stx{flex:1;display:flex;flex-direction:column;text-align:left;min-width:0}
+.step .stx span{font-size:15px;word-break:break-word}
+.step .stx small{font-size:12px;color:var(--mut);margin-top:2px}
+.step.dn .stx span{color:var(--mut);text-decoration:line-through}
+.proj .pjn{font-size:13px;color:var(--mut);padding:0 6px 10px 26px;margin-top:-4px}
+
+/* база клиентов */
+.clb{margin-top:12px;padding:11px;font-size:14px;text-align:left}
+.crow{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:12px 4px;border-bottom:1px solid var(--line)}
+.crow .t{flex:1;min-width:0}.crow b{font-size:15.5px}.crow small{display:block;font-size:12.5px;color:var(--mut);margin-top:2px}
+.chev2{color:var(--mut);font-size:20px}
+.cold{font-size:11px;font-weight:700;color:#FBBF24;background:#3A2C10;padding:2px 7px;border-radius:999px;margin-left:4px}
+.sugg{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.sugg button{padding:8px 11px;border-radius:12px;background:#10263A;color:#93C5FD;font-size:13px;font-weight:700;text-align:left}
+.sugg small{display:block;font-weight:500;color:var(--mut);font-size:11.5px}

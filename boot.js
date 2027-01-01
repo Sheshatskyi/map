@@ -19,7 +19,7 @@ if('serviceWorker' in navigator&&window.isSecureContext){navigator.serviceWorker
   reg.addEventListener('updatefound',()=>{const w=reg.installing;if(w)w.addEventListener('statechange',()=>{if(w.state==='installed')mark()})});setInterval(()=>reg.update().catch(()=>{}),3600e3)}).catch(()=>{});
   let reloading=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(reloading||!wantReload)return;reloading=true;flush();location.reload()})}
 /* запуск */
-load();if(!LS.first)saveLS({first:now()});
+load();if(!LS.first)saveLS({first:now()});try{linkAll();flush()}catch(e){}
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist().catch(()=>{})}catch(e){}
 render();
 /* ярлыки на иконке: ?a=money | client | voice | task */
